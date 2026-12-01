@@ -25,13 +25,13 @@ exit 0
 EOF
 # The BROWSER wrapper must reach Windows without cmd.exe parsing the command
 # line. This fake models Windows interoperability, which passes each argument
-# as one argv entry, and exits 1 like the real explorer.exe does on success.
-cat >"$test_root/bin/explorer.exe" <<'EOF'
+# as one argv entry, and exits 0 like rundll32.exe.
+cat >"$test_root/bin/rundll32.exe" <<'EOF'
 #!/usr/bin/env bash
 for arg in "$@"; do
     printf 'WINDOWS-ARG[%s]\n' "$arg"
 done
-exit 1
+exit 0
 EOF
 cat >"$test_root/bin/wslpath" <<'EOF'
 #!/usr/bin/env bash
@@ -47,7 +47,7 @@ cat >"$test_root/bin/rsync" <<'EOF'
 cp -a -- "$2/." "$3/"
 EOF
 chmod +x "$test_root/bin/code" "$test_root/bin/cmd.exe" \
-    "$test_root/bin/explorer.exe" "$test_root/bin/wslpath" "$test_root/bin/rsync"
+    "$test_root/bin/rundll32.exe" "$test_root/bin/wslpath" "$test_root/bin/rsync"
 
 echo "old" >"$test_root/home/.ssh/old-key"
 echo "new" >"$test_root/windows/.ssh/new-key"
@@ -105,8 +105,9 @@ Blue="" HOME="$profile_root/home" PATH="/usr/bin:/bin" \
     fail "USERPROFILE was set without Windows command access"
 
 # BROWSER setup: every WSL session gets a wrapper that hands links and paths to
-# Windows explorer.exe, which receives each argument as one argv entry, so
-# cmd.exe never re-parses a URL. Preexisting values are left alone.
+# Windows rundll32.exe url.dll,FileProtocolHandler, which receives each argument
+# as one argv entry, so cmd.exe never re-parses a URL. Preexisting values are
+# left alone.
 # The sources above already exported a value against the disposable browser
 # home, so clear it before exercising the wrapper explicitly below.
 browser_root="$test_root/browser"
@@ -120,29 +121,37 @@ run_wsl_sh() {
         bash -u -c "$1" bash "$(dirname "${BASH_SOURCE[0]}")/../platform/wsl.sh"
 }
 
-# The wrapper must report success even though the fake explorer.exe exits 1,
-# matching the real explorer.exe status.
+# The wrapper hands the target to the shell through FileProtocolHandler, so the
+# URL must arrive as one argv after that fixed handler argument.
 run_wsl_sh '
     source "$1"
     [[ "${BROWSER:-}" == "$HOME/.cache/customshell/windows-browser" ]] || exit 2
     wrapper="$BROWSER"
     "$wrapper" https://example.com >"$HOME/wrapper.out" || exit 3
-    grep -Fxq "WINDOWS-ARG[https://example.com]" "$HOME/wrapper.out" || exit 4
+    expected="WINDOWS-ARG[url.dll,FileProtocolHandler]
+WINDOWS-ARG[https://example.com]"
+    [[ "$(cat "$HOME/wrapper.out")" == "$expected" ]] || exit 4
     first_inode="$(stat -c %i "$wrapper")"
     source "$1"
     [[ "$(stat -c %i "$wrapper")" == "$first_inode" ]] || exit 5
 ' || fail "BROWSER wrapper was not generated or not idempotent"
 
-# A URL must reach Windows as one intact argument. cmd.exe used to split the
-# command line at `&` and expand `%VAR%` pairs, so `az login` opened a
-# truncated authorize URL while the remaining parameters ran as commands.
+# A full authorize URL must reach Windows as one intact argument. cmd.exe used
+# to split the command line at `&` and expand `%VAR%` pairs, so `az login`
+# opened a truncated URL while the remaining parameters ran as commands.
 run_wsl_sh '
     source "$1"
-    url="https://login.microsoftonline.com/common/oauth2/authorize?response_type=code&redirect_uri=http%3A%2F%2Flocalhost%3A8400%2F&scope=openid+profile&state=a%20b"
-    "$BROWSER" "$url" >"$HOME/url.out" || exit 2
-    [[ "$(cat "$HOME/url.out")" == "WINDOWS-ARG[$url]" ]] || exit 3
-    "$BROWSER" "$HOME/a file.html" >"$HOME/path.out" || exit 4
-    [[ "$(cat "$HOME/path.out")" == "WINDOWS-ARG[$HOME/a file.html]" ]] || exit 5
+    state="$(printf "a%.0s" {1..470})"
+    url="https://login.microsoftonline.com/common/oauth2/authorize?response_type=code&redirect_uri=http%3A%2F%2Flocalhost%3A8400%2F&scope=openid+profile+offline_access&state=$state"
+    [[ ${#url} -ge 600 ]] || exit 2
+    "$BROWSER" "$url" >"$HOME/url.out" || exit 3
+    expected="WINDOWS-ARG[url.dll,FileProtocolHandler]
+WINDOWS-ARG[$url]"
+    [[ "$(cat "$HOME/url.out")" == "$expected" ]] || exit 4
+    "$BROWSER" "$HOME/a file.html" >"$HOME/path.out" || exit 5
+    expected="WINDOWS-ARG[url.dll,FileProtocolHandler]
+WINDOWS-ARG[$HOME/a file.html]"
+    [[ "$(cat "$HOME/path.out")" == "$expected" ]] || exit 6
 ' || fail "BROWSER wrapper corrupted a URL or path argument"
 
 run_wsl_sh '
@@ -151,7 +160,7 @@ run_wsl_sh '
     echo stale >"$BROWSER"
     unset BROWSER
     source "$1"
-    grep -q "explorer.exe" "$BROWSER" || exit 2
+    grep -q "rundll32.exe" "$BROWSER" || exit 2
     ! grep -q "/C start" "$BROWSER" || exit 3
     "$BROWSER" https://example.com |
         grep -Fxq "WINDOWS-ARG[https://example.com]" || exit 4
@@ -164,33 +173,37 @@ run_wsl_sh '
     echo stale >"$BROWSER"
     source "$1"
     [[ "$BROWSER" == "$HOME/.cache/customshell/windows-browser" ]] || exit 2
-    grep -q "explorer.exe" "$BROWSER" || exit 3
+    grep -q "rundll32.exe" "$BROWSER" || exit 3
     "$BROWSER" https://example.com |
         grep -Fxq "WINDOWS-ARG[https://example.com]" || exit 4
 ' || fail "inherited BROWSER wrapper was not refreshed"
 
-# Without explorer.exe on PATH, the wrapper must find the mounted Windows binary.
+# Without rundll32.exe on PATH, the wrapper must find the mounted Windows binary.
 win_mount="$browser_root/winmount"
 mkdir -p "$win_mount/c/Windows/System32"
 printf '#!/usr/bin/env bash\nexit 0\n' >"$win_mount/c/Windows/System32/cmd.exe"
-cat >"$win_mount/c/Windows/explorer.exe" <<'EOF'
+cat >"$win_mount/c/Windows/System32/rundll32.exe" <<'EOF'
 #!/usr/bin/env bash
-printf 'FAKE-MOUNT-EXPLORER[%s]\n' "$1"
-exit 1
+for arg in "$@"; do
+    printf 'FAKE-MOUNT-RUNDLL32[%s]\n' "$arg"
+done
+exit 0
 EOF
 chmod +x "$win_mount/c/Windows/System32/cmd.exe" \
-    "$win_mount/c/Windows/explorer.exe"
+    "$win_mount/c/Windows/System32/rundll32.exe"
 
 Blue="" HOME="$browser_root/home" PATH="/usr/bin:/bin" \
     USERPROFILE="$browser_root/home" CUSTOMSHELL_WINDOWS_MOUNT="$win_mount" \
     bash -u -c '
     source "$1"
     [[ "${BROWSER:-}" == "$HOME/.cache/customshell/windows-browser" ]] || exit 2
-    [[ "$("$BROWSER" "https://example.com/a&b")" == "FAKE-MOUNT-EXPLORER[https://example.com/a&b]" ]] || exit 3
+    expected="FAKE-MOUNT-RUNDLL32[url.dll,FileProtocolHandler]
+FAKE-MOUNT-RUNDLL32[https://example.com/a&b]"
+    [[ "$("$BROWSER" "https://example.com/a&b")" == "$expected" ]] || exit 3
 ' bash "$(dirname "${BASH_SOURCE[0]}")/../platform/wsl.sh" ||
-    fail "BROWSER wrapper did not use the mounted Windows explorer.exe"
+    fail "BROWSER wrapper did not use the mounted Windows rundll32.exe"
 
-# Without explorer.exe the wrapper is not generated, because falling back to
+# Without rundll32.exe the wrapper is not generated, because falling back to
 # cmd.exe would corrupt URLs again. The empty-mount case below covers missing
 # Windows command access altogether.
 cmd_only_mount="$browser_root/cmdonly"
@@ -202,7 +215,7 @@ Blue="" HOME="$browser_root/home" PATH="/usr/bin:/bin" \
     source "$1"
     [[ -z "${BROWSER:-}" ]]
 ' bash "$(dirname "${BASH_SOURCE[0]}")/../platform/wsl.sh" ||
-    fail "BROWSER was set without explorer.exe"
+    fail "BROWSER was set without rundll32.exe"
 
 # With neither cmd.exe on PATH nor a Windows mount, BROWSER is left unset.
 mkdir -p "$browser_root/empty"

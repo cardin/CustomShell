@@ -21,7 +21,8 @@ or merged; rejected drafts are removed before that. Status is `Accepted`,
 | ADR-0001 | Installer-owned environment values, runtime publication | Accepted |
 | ADR-0002 | Use native names for portable environment variables | Accepted |
 | ADR-0003 | Non-interactive Bash environment through BASH_ENV | Accepted |
-| ADR-0004 | Open WSL files and URLs with explorer.exe | Accepted |
+| ADR-0004 | Open WSL files and URLs with explorer.exe | Superseded by ADR-0005 |
+| ADR-0005 | Open WSL files and URLs through url.dll,FileProtocolHandler | Accepted |
 
 ## ADR-0001: Installer-owned environment values, runtime publication
 
@@ -80,7 +81,7 @@ See [non-interactive shells](INTERFACES.md#non-interactive-shells).
 
 ## ADR-0004: Open WSL files and URLs with explorer.exe
 
-- **Status:** Accepted
+- **Status:** Superseded by ADR-0005
 - **Date:** 2026-12-01
 
 **Context.** The generated `BROWSER` wrapper ran `cmd.exe /C start`, so every
@@ -101,3 +102,29 @@ there is no PowerShell startup cost. The wrapper's status cannot report a
 failed open. Sessions that exported the wrapper path refresh the file in place,
 so generator changes reach them without a restart. Linux-absolute paths are not
 translated; relative and Windows paths resolve as before.
+
+## ADR-0005: Open WSL files and URLs through url.dll,FileProtocolHandler
+
+- **Status:** Accepted
+- **Date:** 2026-12-01
+
+**Context.** ADR-0004 replaced cmd.exe with explorer.exe, which works for short
+URLs but not for the real one: `az login`'s 612-character authorize URL makes
+explorer.exe open a File Explorer window at Documents and no browser tab, while
+`https://example.com` still opens Edge. explorer.exe treats the long argument as
+a shell path and drops it. The alternatives are closed: cmd.exe still re-parses
+the URL because WSL does not quote the argument for it (`start` also reports
+"Access is denied"), and powershell.exe cannot run from this WSL at all
+(`Invalid argument`), so `Start-Process` is unavailable.
+
+**Decision.** The wrapper execs `rundll32.exe url.dll,FileProtocolHandler "$@"`.
+WSL passes each argument as one argv entry, so the URL never reaches a command
+interpreter, and FileProtocolHandler hands the target to the shell, which also
+opens files with their default program. Discovery mirrors cmd.exe: PATH first,
+then the mounted Windows System32 directory. There is no cmd.exe fallback, and
+the wrapper is generated only on WSL when rundll32.exe is found.
+
+**Consequences.** Full authorize URLs and paths keep `&`, `%`, `+`, and spaces,
+and the wrapper returns rundll32's status, which is 0 on success. Sessions that
+exported the wrapper path refresh the file in place. Linux-absolute paths are
+still not translated to Windows paths.

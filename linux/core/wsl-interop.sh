@@ -51,21 +51,22 @@ customshell_same_file() {
     [[ "$(readlink -f -- "$1" 2>/dev/null)" == "$(readlink -f -- "$2" 2>/dev/null)" ]]
 }
 
-# customshell_find_explorer_exe
-# Prints the path to Windows explorer.exe, which opens files and URLs through
-# the shell without an interpreter re-parsing them. Discovery mirrors
-# customshell_find_cmd_exe: PATH first, then the mounted Windows directory.
-customshell_find_explorer_exe() {
+# customshell_find_rundll32_exe
+# Prints the path to Windows rundll32.exe, which relays files and URLs to the
+# shell through url.dll,FileProtocolHandler without an interpreter parsing
+# them. Discovery mirrors customshell_find_cmd_exe: PATH first, then the
+# mounted Windows system directory.
+customshell_find_rundll32_exe() {
     local candidate mount
-    candidate="$(command -v explorer.exe 2>/dev/null || true)"
+    candidate="$(command -v rundll32.exe 2>/dev/null || true)"
     if [[ -n "$candidate" ]]; then
         printf '%s\n' "$candidate"
         return 0
     fi
     mount="${CUSTOMSHELL_WINDOWS_MOUNT:-/mnt}"
     for candidate in \
-        "$mount"/*/Windows/explorer.exe \
-        "$mount"/*/windows/explorer.exe; do
+        "$mount"/*/Windows/System32/rundll32.exe \
+        "$mount"/*/Windows/system32/rundll32.exe; do
         if [[ -x "$candidate" ]]; then
             printf '%s\n' "$candidate"
             return 0

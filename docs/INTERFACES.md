@@ -213,8 +213,8 @@ On Linux and WSL, processes that bypass the shell hooks do not get the
 
 | Variable | Platform | Contract |
 | --- | --- | --- |
-| `BROWSER` | WSL | Generated wrapper that opens files and URLs with Windows `explorer.exe`; an existing value is kept, while the managed path itself is refreshed in place. |
-| `CUSTOMSHELL_WINDOWS_MOUNT` | WSL | Drive mount root used to resolve `cmd.exe` and `explorer.exe` when PATH lacks the Windows directories; defaults to `/mnt`. |
+| `BROWSER` | WSL | Generated wrapper that opens files and URLs through Windows `rundll32.exe url.dll,FileProtocolHandler`; an existing value is kept, while the managed path itself is refreshed in place. |
+| `CUSTOMSHELL_WINDOWS_MOUNT` | WSL | Drive mount root used to resolve `cmd.exe` and `rundll32.exe` when PATH lacks the Windows directories; defaults to `/mnt`. |
 | `USERPROFILE` | WSL | Derived through `cmd.exe` and `wslpath` when absent. |
 | `SSH_AUTH_SOCK`, `SSH_AGENT_PID` | Linux | Published by the reusable SSH agent. |
 | `OMP_THEME` | Linux | Oh My Posh theme name for the current terminal context. |
@@ -234,7 +234,7 @@ On Linux and WSL, processes that bypass the shell hooks do not get the
 | `~/.config/environment.d/90-customshell.conf` | Linux startup | systemd user environment. |
 | `~/.config/customshell/env.sh` | Linux startup | POSIX login-shell environment. |
 | `~/.cache/customshell/ssh-agent.env` | Linux startup | Reusable agent variables. |
-| `~/.cache/customshell/windows-browser` | WSL startup | `BROWSER` wrapper; opens files and URLs through Windows `explorer.exe`. |
+| `~/.cache/customshell/windows-browser` | WSL startup | `BROWSER` wrapper; opens files and URLs through Windows `rundll32.exe url.dll,FileProtocolHandler`. |
 
 Files in these locations are managed state. Uninstall removes only state it
 still owns and reports locally modified state instead of deleting it.
@@ -247,5 +247,5 @@ still owns and reports locally modified state instead of deleting it.
 | `--dry-run` / `-DryRun` | Never changes the filesystem; reports intended actions. |
 | `Protect-Tar`, `Unprotect-Tar` | Success publishes exactly one output. A handled failure before publication leaves no output; a cleanup failure after publication is reported non-zero with the output present. |
 | `mirror-win-ssh` | `0` on success, non-zero on validation or publication failure. |
-| `BROWSER` wrapper | `0` whenever the wrapper runs; `explorer.exe`'s 1-on-success status is ignored. |
+| `BROWSER` wrapper | The status of `rundll32.exe url.dll,FileProtocolHandler`, `0` on success. |
 | `list_cert_chain` | `0` on success, `1` when `gnutls-cli` is unavailable, `2` on missing host. |

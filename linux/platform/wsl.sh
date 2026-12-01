@@ -49,22 +49,23 @@ fi
 # Open links with the default Windows browser on any WSL device so tools such
 # as `npm login` and `az login` use the Windows-side GUI instead of requiring a
 # Linux browser. sensible-browser evals $BROWSER, so export a generated
-# space-free wrapper that runs Windows explorer.exe. explorer.exe is used
-# instead of cmd.exe `start` because cmd.exe re-parses its own command line,
+# space-free wrapper that runs rundll32.exe with url.dll,FileProtocolHandler.
+# cmd.exe `start` is unusable because cmd.exe re-parses its own command line,
 # splitting a URL at `&` and expanding `%VAR%` pairs, while WSL passes each
-# argument to a Windows binary as one argv entry.
-customshell_explorer_exe="$(customshell_find_explorer_exe || true)"
-customshell_explorer_usable=false
-if customshell_cmd_exe_usable "$customshell_explorer_exe"; then
-    customshell_explorer_usable=true
+# argument to a Windows binary as one argv entry. explorer.exe was rejected too:
+# it treats a long authorize URL as a shell path and opens Documents instead.
+customshell_rundll32_exe="$(customshell_find_rundll32_exe || true)"
+customshell_rundll32_usable=false
+if customshell_cmd_exe_usable "$customshell_rundll32_exe"; then
+    customshell_rundll32_usable=true
 fi
 
-if [[ "$customshell_explorer_usable" == true ]]; then
+if [[ "$customshell_rundll32_usable" == true ]]; then
     customshell_wrapper="${HOME:?HOME is not set}/.cache/customshell/windows-browser"
     # Refresh when BROWSER is unset or already names the managed wrapper, so a
     # shell that inherited the path picks up generator changes without a restart.
     if [[ -z ${BROWSER:-} || ${BROWSER:-} == "$customshell_wrapper" ]]; then
-        customshell_wrapper_content="$(printf '#!/bin/sh\n# Open files or URLs with the default Windows handler from WSL.\n# CustomShell maintains this wrapper; see linux/platform/wsl.sh.\n# explorer.exe receives one argv per argument, so cmd.exe never sees a URL and\n# characters such as & arrive unchanged. Its exit status is ignored because\n# explorer.exe reports success as 1.\n"%s" "$@" || :\n' "$customshell_explorer_exe")"
+        customshell_wrapper_content="$(printf '#!/bin/sh\n# Open files or URLs with the default Windows handler from WSL.\n# CustomShell maintains this wrapper; see linux/platform/wsl.sh.\n# rundll32.exe receives one argv per argument, so cmd.exe never re-parses a\n# URL and characters such as & and percent escapes arrive unchanged.\nexec "%s" url.dll,FileProtocolHandler "$@"\n' "$customshell_rundll32_exe")"
         if [[ ! -f "$customshell_wrapper" ||
             "$(<"$customshell_wrapper")" != "$customshell_wrapper_content" ]]; then
             mkdir -p -- "$(dirname -- "$customshell_wrapper")" &&
@@ -78,7 +79,7 @@ if [[ "$customshell_explorer_usable" == true ]]; then
 fi
 unset customshell_cmd_exe
 unset customshell_cmd_usable customshell_windows_profile customshell_translated_profile
-unset customshell_explorer_exe customshell_explorer_usable
+unset customshell_rundll32_exe customshell_rundll32_usable
 unset customshell_wrapper customshell_wrapper_content
 
 # wcd
