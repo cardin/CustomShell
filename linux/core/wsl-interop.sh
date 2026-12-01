@@ -51,9 +51,32 @@ customshell_same_file() {
     [[ "$(readlink -f -- "$1" 2>/dev/null)" == "$(readlink -f -- "$2" 2>/dev/null)" ]]
 }
 
+# customshell_find_explorer_exe
+# Prints the path to Windows explorer.exe, which opens files and URLs through
+# the shell without an interpreter re-parsing them. Discovery mirrors
+# customshell_find_cmd_exe: PATH first, then the mounted Windows directory.
+customshell_find_explorer_exe() {
+    local candidate mount
+    candidate="$(command -v explorer.exe 2>/dev/null || true)"
+    if [[ -n "$candidate" ]]; then
+        printf '%s\n' "$candidate"
+        return 0
+    fi
+    mount="${CUSTOMSHELL_WINDOWS_MOUNT:-/mnt}"
+    for candidate in \
+        "$mount"/*/Windows/explorer.exe \
+        "$mount"/*/windows/explorer.exe; do
+        if [[ -x "$candidate" ]]; then
+            printf '%s\n' "$candidate"
+            return 0
+        fi
+    done
+    return 1
+}
+
 # customshell_cmd_exe_usable
-# Returns success when the path can be embedded in a generated script: nonempty,
-# without quotes or newlines.
+# Returns success when a discovered Windows executable path can be embedded in a
+# generated script: nonempty, without quotes or newlines.
 customshell_cmd_exe_usable() {
     local value=${1:-}
     [[ -n "$value" && "$value" != *'"'* && "$value" != *"'"* && "$value" != *$'\n'* ]]

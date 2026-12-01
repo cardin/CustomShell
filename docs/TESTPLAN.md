@@ -44,7 +44,8 @@ bash linux/Tests/Wsl.Tests.sh
 Use disposable processes and temporary `HOME` directories for startup tests;
 never source `linux/main.sh` in the user's normal shell. Use test fixtures, not
 real credentials, SSH data, certificates, or network services. WSL tests mock
-`rsync`, `cmd.exe`, and `wslpath`; archive tests use `age` test doubles.
+`rsync`, `cmd.exe`, `explorer.exe`, and `wslpath`; archive tests use `age` test
+doubles.
 
 ## Scenarios
 
@@ -53,7 +54,7 @@ real credentials, SSH data, certificates, or network services. WSL tests mock
 | TP-STARTUP-01 | REQ-STARTUP-001, REQ-STARTUP-002 (partial), REQ-STARTUP-003 (partial) | `linux/Tests/Startup.Tests.sh` | Repeated sourcing is safe, commands are defined, startup checks do not run, `TMOUT`/device flags are set, both environment artifacts keep their inode, the agent starts once, and the fnm path is not duplicated. |
 | TP-STARTUP-02 | [Prompt configuration](reference/Install.md#prompt-configuration), [Bash startup](DESIGN.md#bash-startup) | `linux/Tests/Startup.Tests.sh` | `PROMPT_COMMAND` hooks survive repeated sourcing in order, and Oh My Posh/Starship theme selection matches standalone, WSL-bare, and native-bare contexts. |
 | TP-STARTUP-03 | REQ-STARTUP-004, [Non-interactive shells](INTERFACES.md#non-interactive-shells) | `linux/Tests/NonInteractive.Tests.sh` | Sourcing from `BASH_ENV` is silent and idempotent, adds only the user-local paths and portable defaults, preserves existing values, leaves strict callers working, runs no agent or prompt setup, and stays inert when relocated without its core files or without `HOME`. |
-| TP-WSL-01 | REQ-WSL-001 (partial), REQ-WSL-003 (partial), REQ-MIRROR-001 (partial), REQ-MIRROR-003 (partial) | `linux/Tests/Wsl.Tests.sh` | `mirror-win-ssh` publishes new content, removes stale entries, leaves data untouched when staging fails, and cleans staging; `USERPROFILE` is derived or warned about; the `BROWSER` wrapper is generated, stale-safe, mount-aware, and never overwrites a value; shared `cmd.exe` discovery honors the mount root, both directory casings, and rejects unsafe paths. |
+| TP-WSL-01 | REQ-WSL-001 (partial), REQ-WSL-003 (partial), REQ-MIRROR-001 (partial), REQ-MIRROR-003 (partial) | `linux/Tests/Wsl.Tests.sh` | `mirror-win-ssh` publishes new content, removes stale entries, leaves data untouched when staging fails, and cleans staging; `USERPROFILE` is derived or warned about; the `BROWSER` wrapper is generated with `explorer.exe`, passes URLs containing `&` and percent escapes intact, reports success despite explorer's exit status, is stale-safe, mount-aware, and never overwrites a value; shared `cmd.exe` discovery honors the mount root, both directory casings, and rejects unsafe paths. |
 | TP-PWSH-01 | REQ-STARTUP-001, [PowerShell module](INTERFACES.md#powershell-module) | `pwsh/Tests/Integration/Profile.Tests.ps1` | The profile loads twice without errors, exports module commands, and keeps the zoxide hook active after prompt initialization. |
 | TP-PWSH-02 | REQ-STARTUP-002 (partial) | `pwsh/Tests/Unit/Integrations.Tests.ps1` | An empty VS Code shell-integration path is ignored instead of executed. |
 | TP-PWSH-03 | REQ-WSL-002 | `pwsh/Tests/Unit/InteractiveAliases.Tests.ps1` | A configured WSL command routes through a suppressed login shell, a renamed alias forwards to the original WSL command without shadowing native commands, and managed aliases are removed when settings change. |

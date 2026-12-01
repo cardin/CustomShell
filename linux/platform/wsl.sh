@@ -47,24 +47,38 @@ if [[ -z ${USERPROFILE:-} ]]; then
 fi
 
 # Open links with the default Windows browser on any WSL device so tools such
-# as `npm login` use the Windows-side GUI instead of requiring a Linux browser.
-# sensible-browser evals $BROWSER, so export a generated space-free wrapper
-# that hands URLs to the Windows default browser through cmd.exe.
-if [[ -z ${BROWSER:-} && "$customshell_cmd_usable" == true ]]; then
+# as `npm login` and `az login` use the Windows-side GUI instead of requiring a
+# Linux browser. sensible-browser evals $BROWSER, so export a generated
+# space-free wrapper that runs Windows explorer.exe. explorer.exe is used
+# instead of cmd.exe `start` because cmd.exe re-parses its own command line,
+# splitting a URL at `&` and expanding `%VAR%` pairs, while WSL passes each
+# argument to a Windows binary as one argv entry.
+customshell_explorer_exe="$(customshell_find_explorer_exe || true)"
+customshell_explorer_usable=false
+if customshell_cmd_exe_usable "$customshell_explorer_exe"; then
+    customshell_explorer_usable=true
+fi
+
+if [[ "$customshell_explorer_usable" == true ]]; then
     customshell_wrapper="${HOME:?HOME is not set}/.cache/customshell/windows-browser"
-    customshell_wrapper_content="$(printf '#!/bin/sh\n# Open files or URLs with the default Windows browser from WSL.\n# CustomShell maintains this wrapper; see linux/platform/wsl.sh.\nexec "%s" /C start "" "$@"\n' "$customshell_cmd_exe")"
-    if [[ ! -f "$customshell_wrapper" ||
-        "$(<"$customshell_wrapper")" != "$customshell_wrapper_content" ]]; then
-        mkdir -p -- "$(dirname -- "$customshell_wrapper")" &&
-            printf '%s\n' "$customshell_wrapper_content" >"$customshell_wrapper" &&
+    # Refresh when BROWSER is unset or already names the managed wrapper, so a
+    # shell that inherited the path picks up generator changes without a restart.
+    if [[ -z ${BROWSER:-} || ${BROWSER:-} == "$customshell_wrapper" ]]; then
+        customshell_wrapper_content="$(printf '#!/bin/sh\n# Open files or URLs with the default Windows handler from WSL.\n# CustomShell maintains this wrapper; see linux/platform/wsl.sh.\n# explorer.exe receives one argv per argument, so cmd.exe never sees a URL and\n# characters such as & arrive unchanged. Its exit status is ignored because\n# explorer.exe reports success as 1.\n"%s" "$@" || :\n' "$customshell_explorer_exe")"
+        if [[ ! -f "$customshell_wrapper" ||
+            "$(<"$customshell_wrapper")" != "$customshell_wrapper_content" ]]; then
+            mkdir -p -- "$(dirname -- "$customshell_wrapper")" &&
+                printf '%s\n' "$customshell_wrapper_content" >"$customshell_wrapper" &&
+                chmod 755 -- "$customshell_wrapper"
+        elif [[ ! -x "$customshell_wrapper" ]]; then
             chmod 755 -- "$customshell_wrapper"
-    elif [[ ! -x "$customshell_wrapper" ]]; then
-        chmod 755 -- "$customshell_wrapper"
+        fi
+        [[ -x "$customshell_wrapper" ]] && export BROWSER="$customshell_wrapper"
     fi
-    [[ -x "$customshell_wrapper" ]] && export BROWSER="$customshell_wrapper"
 fi
 unset customshell_cmd_exe
 unset customshell_cmd_usable customshell_windows_profile customshell_translated_profile
+unset customshell_explorer_exe customshell_explorer_usable
 unset customshell_wrapper customshell_wrapper_content
 
 # wcd

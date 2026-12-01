@@ -21,6 +21,7 @@ or merged; rejected drafts are removed before that. Status is `Accepted`,
 | ADR-0001 | Installer-owned environment values, runtime publication | Accepted |
 | ADR-0002 | Use native names for portable environment variables | Accepted |
 | ADR-0003 | Non-interactive Bash environment through BASH_ENV | Accepted |
+| ADR-0004 | Open WSL files and URLs with explorer.exe | Accepted |
 
 ## ADR-0001: Installer-owned environment values, runtime publication
 
@@ -76,3 +77,27 @@ such as a Windows to WSL interoperability process, or started before setup, are
 unaffected and keep their own environment. Moving the repository requires a
 reinstall so the exported path follows it.
 See [non-interactive shells](INTERFACES.md#non-interactive-shells).
+
+## ADR-0004: Open WSL files and URLs with explorer.exe
+
+- **Status:** Accepted
+- **Date:** 2026-12-01
+
+**Context.** The generated `BROWSER` wrapper ran `cmd.exe /C start`, so every
+URL passed through cmd's own command-line parser. WSL hands a Windows binary
+each argument as one argv entry, but cmd re-parses that line: `&` starts another
+command and `%VAR%` pairs expand, so an OAuth authorize URL opened truncated and
+`az login` ran the remaining query parameters as commands. Quoting does not
+cover both cases: cmd expands `%` inside double quotes and `cmd /C` has no
+escape for it.
+
+**Decision.** The wrapper runs Windows `explorer.exe` with `"$@"`, through WSL
+interop only. It ignores explorer's exit status, which is 1 even on success, and
+is not generated when `explorer.exe` cannot be found; there is no cmd.exe
+fallback.
+
+**Consequences.** URLs and paths keep `&`, `%`, `+`, and spaces intact, and
+there is no PowerShell startup cost. The wrapper's status cannot report a
+failed open. Sessions that exported the wrapper path refresh the file in place,
+so generator changes reach them without a restart. Linux-absolute paths are not
+translated; relative and Windows paths resolve as before.

@@ -163,6 +163,7 @@ flowchart TD
         PS["PowerShell alias → generated Invoke-Wsl… function"]
         WSL["wsl -e"]
         CMD["cmd.exe"]
+        EXPLORER["explorer.exe"]
         WINSSH["Windows .ssh directory"]
         PS -->|configured alias with no native provider| WSL
     end
@@ -176,7 +177,7 @@ flowchart TD
         STAGE["Staged SSH tree"]
         DEST["WSL .ssh directory"]
         MAIN -->|IS_WSL| MOD
-        MOD -->|writes if BROWSER is unset and cmd.exe is usable| BROWSER
+        MOD -->|writes if BROWSER is unset and explorer.exe is usable| BROWSER
         MOD -->|defines, does not invoke| MIRROR
         MIRROR -->|when called, after validation| COPY
         COPY -->|writes| STAGE
@@ -185,10 +186,10 @@ flowchart TD
     end
     WSL -->|forwards arguments; suppresses Bash startup help| LOGIN
     MOD -->|queries Windows profile if USERPROFILE is missing and tools are available| CMD
-    BROWSER -->|when invoked, opens the default Windows browser| CMD
+    BROWSER -->|when invoked, opens files and URLs without cmd.exe parsing them| EXPLORER
     WINSSH -->|read by| COPY
 ```
 
 Sources: [PowerShell wrapper](../pwsh/Startup/Set-InteractiveAliases.ps1#L76-L133),
-[WSL startup helpers](../linux/platform/wsl.sh#L12-L75),
-[mirror call](../linux/platform/wsl.sh#L110-L204).
+[WSL startup helpers](../linux/platform/wsl.sh#L12-L82),
+[mirror call](../linux/platform/wsl.sh#L114-L208).

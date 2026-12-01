@@ -157,6 +157,9 @@ only successful ones.
 
 ## Validation
 
+Shell scripts use four-space indentation. Run `shfmt -i 4 -w` on changed scripts
+when an editor or formatter has rewritten them.
+
 PowerShell:
 
 ```powershell

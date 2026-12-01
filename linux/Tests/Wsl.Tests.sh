@@ -18,12 +18,20 @@ fail() {
 mkdir -p "$test_root/bin" "$test_root/home/.ssh" "$test_root/windows/.ssh"
 cat >"$test_root/bin/cmd.exe" <<'EOF'
 #!/usr/bin/env bash
-if [[ ${1:-} == /C && ${2:-} == start ]]; then
-    printf 'FAKE-CMD %s\n' "${*:4}"
-elif [[ ${1:-} == /c && ${2:-} == *USERPROFILE* ]]; then
+if [[ ${1:-} == /c && ${2:-} == *USERPROFILE* ]]; then
     printf 'C:\\Users\\test\r\n'
 fi
 exit 0
+EOF
+# The BROWSER wrapper must reach Windows without cmd.exe parsing the command
+# line. This fake models Windows interoperability, which passes each argument
+# as one argv entry, and exits 1 like the real explorer.exe does on success.
+cat >"$test_root/bin/explorer.exe" <<'EOF'
+#!/usr/bin/env bash
+for arg in "$@"; do
+    printf 'WINDOWS-ARG[%s]\n' "$arg"
+done
+exit 1
 EOF
 cat >"$test_root/bin/wslpath" <<'EOF'
 #!/usr/bin/env bash
@@ -38,8 +46,8 @@ cat >"$test_root/bin/rsync" <<'EOF'
 [[ ${RSYNC_FAIL:-false} == true ]] && exit 1
 cp -a -- "$2/." "$3/"
 EOF
-chmod +x "$test_root/bin/code" "$test_root/bin/cmd.exe" "$test_root/bin/wslpath" \
-    "$test_root/bin/rsync"
+chmod +x "$test_root/bin/code" "$test_root/bin/cmd.exe" \
+    "$test_root/bin/explorer.exe" "$test_root/bin/wslpath" "$test_root/bin/rsync"
 
 echo "old" >"$test_root/home/.ssh/old-key"
 echo "new" >"$test_root/windows/.ssh/new-key"
@@ -96,8 +104,9 @@ Blue="" HOME="$profile_root/home" PATH="/usr/bin:/bin" \
 ' bash "$(dirname "${BASH_SOURCE[0]}")/../platform/wsl.sh" ||
     fail "USERPROFILE was set without Windows command access"
 
-# BROWSER setup: every WSL session gets a wrapper that hands links to the
-# default Windows browser through cmd.exe; preexisting values are left alone.
+# BROWSER setup: every WSL session gets a wrapper that hands links and paths to
+# Windows explorer.exe, which receives each argument as one argv entry, so
+# cmd.exe never re-parses a URL. Preexisting values are left alone.
 # The sources above already exported a value against the disposable browser
 # home, so clear it before exercising the wrapper explicitly below.
 browser_root="$test_root/browser"
@@ -111,16 +120,30 @@ run_wsl_sh() {
         bash -u -c "$1" bash "$(dirname "${BASH_SOURCE[0]}")/../platform/wsl.sh"
 }
 
+# The wrapper must report success even though the fake explorer.exe exits 1,
+# matching the real explorer.exe status.
 run_wsl_sh '
     source "$1"
     [[ "${BROWSER:-}" == "$HOME/.cache/customshell/windows-browser" ]] || exit 2
     wrapper="$BROWSER"
     "$wrapper" https://example.com >"$HOME/wrapper.out" || exit 3
-    grep -q "^FAKE-CMD https://example.com$" "$HOME/wrapper.out" || exit 4
+    grep -Fxq "WINDOWS-ARG[https://example.com]" "$HOME/wrapper.out" || exit 4
     first_inode="$(stat -c %i "$wrapper")"
     source "$1"
     [[ "$(stat -c %i "$wrapper")" == "$first_inode" ]] || exit 5
 ' || fail "BROWSER wrapper was not generated or not idempotent"
+
+# A URL must reach Windows as one intact argument. cmd.exe used to split the
+# command line at `&` and expand `%VAR%` pairs, so `az login` opened a
+# truncated authorize URL while the remaining parameters ran as commands.
+run_wsl_sh '
+    source "$1"
+    url="https://login.microsoftonline.com/common/oauth2/authorize?response_type=code&redirect_uri=http%3A%2F%2Flocalhost%3A8400%2F&scope=openid+profile&state=a%20b"
+    "$BROWSER" "$url" >"$HOME/url.out" || exit 2
+    [[ "$(cat "$HOME/url.out")" == "WINDOWS-ARG[$url]" ]] || exit 3
+    "$BROWSER" "$HOME/a file.html" >"$HOME/path.out" || exit 4
+    [[ "$(cat "$HOME/path.out")" == "WINDOWS-ARG[$HOME/a file.html]" ]] || exit 5
+' || fail "BROWSER wrapper corrupted a URL or path argument"
 
 run_wsl_sh '
     source "$1"
@@ -128,30 +151,58 @@ run_wsl_sh '
     echo stale >"$BROWSER"
     unset BROWSER
     source "$1"
-    grep -q "/C start" "$BROWSER" || exit 2
-    "$BROWSER" https://example.com | grep -q "^FAKE-CMD " || exit 3
+    grep -q "explorer.exe" "$BROWSER" || exit 2
+    ! grep -q "/C start" "$BROWSER" || exit 3
+    "$BROWSER" https://example.com |
+        grep -Fxq "WINDOWS-ARG[https://example.com]" || exit 4
 ' || fail "stale BROWSER wrapper was not regenerated"
 
-# Without cmd.exe on PATH, the wrapper must find the mounted Windows binary.
+# A shell that inherited the managed path refreshes the file in place, because
+# the exported value still names it.
+run_wsl_sh '
+    source "$1"
+    echo stale >"$BROWSER"
+    source "$1"
+    [[ "$BROWSER" == "$HOME/.cache/customshell/windows-browser" ]] || exit 2
+    grep -q "explorer.exe" "$BROWSER" || exit 3
+    "$BROWSER" https://example.com |
+        grep -Fxq "WINDOWS-ARG[https://example.com]" || exit 4
+' || fail "inherited BROWSER wrapper was not refreshed"
+
+# Without explorer.exe on PATH, the wrapper must find the mounted Windows binary.
 win_mount="$browser_root/winmount"
 mkdir -p "$win_mount/c/Windows/System32"
-cat >"$win_mount/c/Windows/System32/cmd.exe" <<'EOF'
+printf '#!/usr/bin/env bash\nexit 0\n' >"$win_mount/c/Windows/System32/cmd.exe"
+cat >"$win_mount/c/Windows/explorer.exe" <<'EOF'
 #!/usr/bin/env bash
-if [[ ${1:-} == /C && ${2:-} == start ]]; then
-    printf 'FAKE-MOUNT-CMD %s\n' "${*:4}"
-fi
-exit 0
+printf 'FAKE-MOUNT-EXPLORER[%s]\n' "$1"
+exit 1
 EOF
-chmod +x "$win_mount/c/Windows/System32/cmd.exe"
+chmod +x "$win_mount/c/Windows/System32/cmd.exe" \
+    "$win_mount/c/Windows/explorer.exe"
 
 Blue="" HOME="$browser_root/home" PATH="/usr/bin:/bin" \
     USERPROFILE="$browser_root/home" CUSTOMSHELL_WINDOWS_MOUNT="$win_mount" \
     bash -u -c '
     source "$1"
     [[ "${BROWSER:-}" == "$HOME/.cache/customshell/windows-browser" ]] || exit 2
-    "$BROWSER" https://example.com | grep -q "^FAKE-MOUNT-CMD https://example.com$" || exit 3
+    [[ "$("$BROWSER" "https://example.com/a&b")" == "FAKE-MOUNT-EXPLORER[https://example.com/a&b]" ]] || exit 3
 ' bash "$(dirname "${BASH_SOURCE[0]}")/../platform/wsl.sh" ||
-    fail "BROWSER wrapper did not use the mounted Windows cmd.exe"
+    fail "BROWSER wrapper did not use the mounted Windows explorer.exe"
+
+# Without explorer.exe the wrapper is not generated, because falling back to
+# cmd.exe would corrupt URLs again. The empty-mount case below covers missing
+# Windows command access altogether.
+cmd_only_mount="$browser_root/cmdonly"
+mkdir -p "$cmd_only_mount/c/Windows/System32"
+cp "$win_mount/c/Windows/System32/cmd.exe" "$cmd_only_mount/c/Windows/System32/cmd.exe"
+Blue="" HOME="$browser_root/home" PATH="/usr/bin:/bin" \
+    USERPROFILE="$browser_root/home" CUSTOMSHELL_WINDOWS_MOUNT="$cmd_only_mount" \
+    bash -u -c '
+    source "$1"
+    [[ -z "${BROWSER:-}" ]]
+' bash "$(dirname "${BASH_SOURCE[0]}")/../platform/wsl.sh" ||
+    fail "BROWSER was set without explorer.exe"
 
 # With neither cmd.exe on PATH nor a Windows mount, BROWSER is left unset.
 mkdir -p "$browser_root/empty"
