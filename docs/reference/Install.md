@@ -241,7 +241,10 @@ The prompt is selected by `pwsh/Settings.psd1` (PowerShell) or `PRETTY_PROMPT`
 and `config/starship/`. Starship is pointed at the repository theme through
 `STARSHIP_CONFIG`, choosing `catppuccin-powerline.toml` for standalone terminals
 and `plain-text-symbols.toml` otherwise. Bash keeps glyph themes in bare WSL
-sessions and uses plain-text themes in bare native Linux sessions.
+sessions and uses plain-text themes in bare native Linux sessions. The Oh My Posh
+themes set the git segment's `native_fallback`, so WSL repositories on Windows
+drives still show their branch when Windows `git.exe` is not on `PATH`; status
+collection there is slower than on the Linux filesystem.
 
 ## Espanso layout
 

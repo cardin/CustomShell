@@ -44,7 +44,8 @@
             "cherry_pick_icon": "cherry-pick ",
             "revert_icon": "revert ",
             "merge_icon": "merge ",
-            "no_commits_icon": "no commits"
+            "no_commits_icon": "no commits",
+            "native_fallback": true
           }
         },
         {
